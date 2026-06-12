@@ -123,6 +123,10 @@ export function countEm(): number {
   return n;
 }
 
+export function getField(h: number, v: number): number {
+  return field[v * MWIDTH + h];
+}
+
 // ---- Rendering -----------------------------------------------------------
 
 // Blob carve helpers (drawing.c). Sprite x is byte (4px) aligned in the
@@ -141,6 +145,22 @@ export function drawTopBlob(x: number, y: number, buf: Buffer = bg) {
 }
 export function drawBottomBlob(x: number, y: number, buf: Buffer = bg) {
   blit(buf, spr('bottomblob'), align(x - 4), y + 15);
+}
+export function drawSquareBlob(x: number, y: number, buf: Buffer = bg) {
+  blit(buf, spr('squareblob'), align(x - 4), y + 17);
+}
+export function drawFurryBlob(x: number, y: number, buf: Buffer = bg) {
+  blit(buf, spr('furryblob'), align(x - 4), y + 15);
+}
+
+/** Remove the emerald in the cell below (h, v+1) when a falling bag passes
+ *  through it (digger.c killemerald). */
+export function killEmeraldAt(h: number, v: number): void {
+  const i = (v + 1) * MWIDTH + h;
+  if (v + 1 < MHEIGHT && emfield[i]) {
+    emfield[i] = 0;
+    eraseEmeraldAt(h, v + 1);
+  }
 }
 
 /** Fill the whole screen with the level's earth texture (back1..back8). */

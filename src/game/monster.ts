@@ -296,11 +296,11 @@ function monai(mon: number): void {
     m.t++;
     mongotgold = false;
     if (m.dir === DIR_RIGHT || m.dir === DIR_LEFT) {
-      push = pushbags(m.dir, g.bags, g.bags);
+      push = pushbags(m.dir, g.bags);
       m.t++;
-    } else if (!pushudbags(g.bags, g.bags)) push = false;
+    } else if (!pushudbags(g.bags)) push = false;
     if (mongotgold) m.t = 0;
-    if (!m.nob && m.hnt > 1) removebags(g.bags, g.bags);
+    if (!m.nob && m.hnt > 1) removebags(g.bags);
   }
 
   if (m.nob && g.monsters.length && isAlive()) m.hnt++;
@@ -357,6 +357,23 @@ export function killmon(mon: number): void {
     unregister(m.ent);
     if (isBonusMode()) totalmonsters++;
   }
+}
+
+/** A falling/dropped bag squashes monsters at or below its level. */
+export function squashMonsters(group: Entity[], bagY: number): void {
+  for (const e of group) {
+    const m = mondat.find((q) => q.ent === e);
+    if (m && m.y >= bagY) {
+      m.alive = false;
+      m.death = 1;
+      m.dtime = 0;
+    }
+  }
+}
+
+/** Monsters digging up in column h get scared back down when a bag falls. */
+export function checkMonScared(h: number): void {
+  for (const m of mondat) if (m.h === h && m.dir === DIR_UP) m.dir = DIR_DOWN;
 }
 
 export function killMonsters(group: Entity[]): number {

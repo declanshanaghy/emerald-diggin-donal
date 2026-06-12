@@ -11,7 +11,10 @@ export function soundEmerald(_n: number): void {}
 export function soundEm(): void {}
 export function soundGold(): void {}
 export function soundFall(): void {}
+export function soundFallOff(): void {}
 export function soundBreak(): void {}
+export function soundWobble(): void {}
+export function soundWobbleOff(): void {}
 export function soundFire(_n: number): void {}
 export function soundFireOff(_n: number): void {}
 export function soundExplode(_n: number): void {}

@@ -22,3 +22,12 @@ export function createBonus(): void {
 export function eraseBonus(): void {
   bonusvisible = false;
 }
+
+// Entering bonus mode (full timing/flashing handled in the bonus chunk).
+export function initBonusMode(): void {
+  bonusmode = true;
+  bonusvisible = false;
+}
+export function endBonusMode(): void {
+  bonusmode = false;
+}

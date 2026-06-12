@@ -16,8 +16,11 @@ import {
 import { sprBySlot } from '../assets/decode';
 import { blit, fb, bg, getpix } from '../video/screen';
 import { incpenalty, levof10 } from './state';
-import { scoreEmerald, scoreOctave, scoreKill } from './scores';
+import { scoreEmerald, scoreOctave, scoreKill, scoreBonus, scoreEatm } from './scores';
 import { register, bcollidesFor, EType, Entity } from './entities';
+import { reversedir } from './dirutil';
+import { isBonusMode, initBonusMode } from './bonus';
+import { bagexist, pushbags, pushudbags } from './bags';
 import {
   soundEm,
   soundEmerald,
@@ -25,6 +28,7 @@ import {
   soundFire,
   soundFireOff,
   soundExplode,
+  soundEatm,
   music,
   musicOff,
 } from '../sound/sound';
@@ -114,6 +118,20 @@ export function isAlive(): boolean {
   return donal.alive;
 }
 
+/** True if Donal is digging vertically directly under cell (h,v) — used to
+ *  decide whether a bag above him starts to wobble (digger.c). */
+export function checkDiggerUnderBag(h: number, v: number): boolean {
+  const d = donal;
+  if (!d.alive) return false;
+  if (d.mdir !== DIR_UP && d.mdir !== DIR_DOWN) return false;
+  const dh = ((d.x - 12) / 20) | 0;
+  const dv = ((d.y - 18) / 18) | 0;
+  return dh === h && (dv === v || dv + 1 === v);
+}
+
+/** Reset Donal's move penalty after grabbing gold (no-op under fixed timestep). */
+export function digResetTime(): void {}
+
 /** Reset Donal to the level start (keeps lives/score). */
 export function initDigger(keepLives = true): void {
   const lives = keepLives ? donal.lives : 3;
@@ -201,6 +219,39 @@ export function updateDigger(): void {
 
   drawDiggerFrame(d.dir, d.x, d.y);
   syncEnt();
+
+  // Collisions with bags, the cherry, and (in bonus mode) monsters.
+  const g = bcollidesFor(donalEnt);
+  incpenalty();
+  let push = true;
+  let bagf = false;
+  for (const be of g.bags) if (bagexist(be)) { bagf = true; break; }
+  if (bagf) {
+    if (d.mdir === DIR_RIGHT || d.mdir === DIR_LEFT) {
+      push = pushbags(d.mdir, g.bags);
+      d.bagtime++;
+    } else if (!pushudbags(g.bags)) push = false;
+    if (!push) {
+      d.x = ox;
+      d.y = oy;
+      drawDiggerFrame(d.mdir, d.x, d.y);
+      d.dir = reversedir(d.mdir);
+      syncEnt();
+    }
+  }
+  if (g.monsters.length && isBonusMode() && d.alive) {
+    const n = killMonsters(g.monsters);
+    for (let k = 0; k < n; k++) {
+      soundEatm();
+      scoreEatm(d.msc);
+      d.msc <<= 1;
+    }
+  }
+  if (g.bonus.length) {
+    scoreBonus();
+    d.msc = 1;
+    initBonusMode();
+  }
 }
 
 /** Mark Donal as dying (monster.c/digger.c killdigger). stage 3 = monster kill. */
