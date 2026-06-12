@@ -17,6 +17,7 @@ import { initMonsters, doMonsters, monleft } from './monster';
 import { initBags, doBags } from './bags';
 import { cur, levplan, levno, state } from './state';
 import { getScore } from './scores';
+import { music } from '../sound/sound';
 
 const FRAME_MS = 80;
 
@@ -33,6 +34,7 @@ export function buildLevel(): void {
   initDigger();
   initBags();
   initMonsters();
+  music(1); // start the background tune
   levelEndTimer = 0;
 }
 
