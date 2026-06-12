@@ -4,7 +4,7 @@
 // bonus-mode entry are layered on in later chunks.
 
 import { DIR_NONE, DIR_RIGHT, DIR_UP, DIR_LEFT, DIR_DOWN } from '../def';
-import { readdir, getdir } from '../input';
+import { readdir, getdir, getfirepflag } from '../input';
 import {
   eatField,
   hitEmerald,
@@ -14,11 +14,21 @@ import {
   drawBottomBlob,
 } from '../field';
 import { sprBySlot } from '../assets/decode';
-import { blit, fb } from '../video/screen';
-import { incpenalty } from './state';
-import { scoreEmerald, scoreOctave } from './scores';
-import { register, EType, Entity } from './entities';
-import { soundEm, soundEmerald, soundDie, music, musicOff } from '../sound/sound';
+import { blit, fb, bg, getpix } from '../video/screen';
+import { incpenalty, levof10 } from './state';
+import { scoreEmerald, scoreOctave, scoreKill } from './scores';
+import { register, bcollidesFor, EType, Entity } from './entities';
+import {
+  soundEm,
+  soundEmerald,
+  soundDie,
+  soundFire,
+  soundFireOff,
+  soundExplode,
+  music,
+  musicOff,
+} from '../sound/sound';
+import { killMonsters } from './monster';
 
 export interface Digger {
   x: number;
@@ -46,6 +56,13 @@ export interface Digger {
   deathani: number;
   deathtime: number;
   deathbag: number;
+  // Fireball
+  fx: number;
+  fy: number;
+  fdir: number;
+  expsn: number;
+  firespr: number;
+  firepressed: boolean;
 }
 
 export const donal: Digger = newDigger();
@@ -59,12 +76,18 @@ function newDigger(): Digger {
     alive: true, dead: false, invin: false, ivt: 0,
     lives: 3, msc: 1, bagtime: 0,
     deathstage: 1, deathani: 0, deathtime: 0, deathbag: 0,
+    fx: 0, fy: 0, fdir: DIR_RIGHT, expsn: 0, firespr: 0, firepressed: false,
   };
 }
 
 // Collision entity for Donal (16px wide = 4 units, 15px tall, no border inset).
 export const donalEnt: Entity = register({
   type: EType.Digger, x: 0, y: 0, w: 4, h: 15, bwid: 0, bhei: 0, enabled: true,
+});
+
+// Fireball collision entity (8px wide = 2 units, 8px tall). Enabled while in flight.
+const fireEnt: Entity = register({
+  type: EType.Fireball, x: 0, y: 0, w: 2, h: 8, bwid: 0, bhei: 0, enabled: false,
 });
 
 const deatharc = [3, 5, 6, 6, 5, 3, 0];
@@ -110,6 +133,8 @@ function syncEnt(): void {
 
 /** Top-level per-frame dispatch for Donal (digger.c dodigger inner body). */
 export function doDigger(): void {
+  if (donal.expsn !== 0) drawExplosion();
+  else updateFire();
   if (donal.alive) {
     if (donal.bagtime !== 0) {
       drawDiggerFrame(donal.mdir === DIR_NONE ? donal.dir : donal.mdir, donal.x, donal.y);
@@ -271,7 +296,135 @@ function respawn(): void {
   d.rechargetime = 0;
   d.emn = 0;
   d.msc = 1;
+  clearFire();
   syncEnt();
+}
+
+// ---- Firing (digger.c updatefire / drawexplosion) ------------------------
+
+/** Fire and advance Donal's fireball; handle recharge and collisions. */
+function updateFire(): void {
+  const d = donal;
+  if (d.notfiring) {
+    if (d.rechargetime !== 0) d.rechargetime--;
+    else if (getfirepflag(0) && d.alive) {
+      d.rechargetime = levof10() * 3 + 60;
+      d.notfiring = false;
+      switch (d.dir) {
+        case DIR_RIGHT: d.fx = d.x + 8; d.fy = d.y + 4; break;
+        case DIR_UP: d.fx = d.x + 4; d.fy = d.y; break;
+        case DIR_LEFT: d.fx = d.x; d.fy = d.y + 4; break;
+        case DIR_DOWN: d.fx = d.x + 4; d.fy = d.y + 8; break;
+      }
+      d.fdir = d.dir;
+      fireEnt.enabled = true;
+      drawFire(d.fx, d.fy, 0);
+      soundFire(0);
+    }
+    return;
+  }
+
+  let pix = 0;
+  switch (d.fdir) {
+    case DIR_RIGHT:
+      d.fx += 8;
+      pix = getpix(bg, d.fx, d.fy + 4) | getpix(bg, d.fx + 4, d.fy + 4);
+      break;
+    case DIR_UP:
+      d.fy -= 7;
+      for (let i = 0; i < 7; i++) pix |= getpix(bg, d.fx + 4, d.fy + i);
+      pix &= 0xc0;
+      break;
+    case DIR_LEFT:
+      d.fx -= 8;
+      pix = getpix(bg, d.fx, d.fy + 4) | getpix(bg, d.fx + 4, d.fy + 4);
+      break;
+    case DIR_DOWN:
+      d.fy += 7;
+      for (let i = 0; i < 7; i++) pix |= getpix(bg, d.fx, d.fy + i);
+      pix &= 0x3;
+      break;
+  }
+  drawFire(d.fx, d.fy, 0);
+  const g = bcollidesFor(fireEnt);
+  incpenalty();
+
+  // Hit monsters: kill each, score, explode.
+  if (g.monsters.length) {
+    const n = killMonsters(g.monsters);
+    for (let k = 0; k < n; k++) scoreKill();
+    d.expsn = 1;
+  }
+  const clflag =
+    g.monsters.length > 0 ||
+    g.bags.length > 0 ||
+    g.bonus.length > 0 ||
+    g.diggers.length > 0 ||
+    g.fireballs.length > 0;
+
+  switch (d.fdir) {
+    case DIR_RIGHT:
+      if (d.fx > 296) d.expsn = 1;
+      else if (pix !== 0 && !clflag) { d.expsn = 1; d.fx -= 8; drawFire(d.fx, d.fy, 0); }
+      break;
+    case DIR_UP:
+      if (d.fy < 15) d.expsn = 1;
+      else if (pix !== 0 && !clflag) { d.expsn = 1; d.fy += 7; drawFire(d.fx, d.fy, 0); }
+      break;
+    case DIR_LEFT:
+      if (d.fx < 16) d.expsn = 1;
+      else if (pix !== 0 && !clflag) { d.expsn = 1; d.fx += 8; drawFire(d.fx, d.fy, 0); }
+      break;
+    case DIR_DOWN:
+      if (d.fy > 183) d.expsn = 1;
+      else if (pix !== 0 && !clflag) { d.expsn = 1; d.fy -= 7; drawFire(d.fx, d.fy, 0); }
+      break;
+  }
+}
+
+function drawExplosion(): void {
+  const d = donal;
+  if (d.expsn >= 1 && d.expsn <= 3) {
+    if (d.expsn === 1) soundExplode(0);
+    drawFire(d.fx, d.fy, d.expsn);
+    incpenalty();
+    d.expsn++;
+  } else {
+    killFire();
+    d.expsn = 0;
+  }
+}
+
+function killFire(): void {
+  const d = donal;
+  if (!d.notfiring) {
+    d.notfiring = true;
+    fireEnt.enabled = false;
+    soundFireOff(0);
+  }
+}
+
+function clearFire(): void {
+  donal.notfiring = true;
+  donal.expsn = 0;
+  fireEnt.enabled = false;
+}
+
+/** Draw the fireball (t=0, animated) or an explosion frame (t=1..3). */
+function drawFire(x: number, y: number, t: number): void {
+  const d = donal;
+  let slot: number;
+  if (t === 0) {
+    d.firespr++;
+    if (d.firespr > 2) d.firespr = 0;
+    slot = 82 + d.firespr;
+  } else {
+    slot = 84 + t;
+  }
+  fireEnt.x = x & ~3;
+  fireEnt.y = y;
+  const s = sprBySlot(slot);
+  if (s) blit(fb, s, x & ~3, y);
 }
 
 /**
