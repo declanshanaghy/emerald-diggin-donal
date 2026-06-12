@@ -1,6 +1,6 @@
 // Decode the generated base64 asset data into typed arrays usable by the renderer.
 
-import { sprites as rawSprites, spriteIndex } from './sprites';
+import { sprites as rawSprites, spriteIndex, spriteSlots } from './sprites';
 import { font as rawFont } from './font';
 
 export const TRANSPARENT = 255;
@@ -33,6 +33,13 @@ export function spr(name: string): Sprite {
   const i = SPR[name];
   if (i === undefined) throw new Error(`unknown sprite: ${name}`);
   return SPRITES[i];
+}
+
+/** Look up a sprite by its game-logic cgatable slot number. Null slots (blank)
+ *  return undefined (draw nothing). */
+export function sprBySlot(slot: number): Sprite | undefined {
+  const name = spriteSlots[slot];
+  return name ? SPRITES[SPR[name]] : undefined;
 }
 
 // ---- Font ----------------------------------------------------------------

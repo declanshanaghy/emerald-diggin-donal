@@ -1,0 +1,82 @@
+// Main game loop: fixed ~80ms timestep (the original's default speed), driven
+// by requestAnimationFrame with an accumulator. Builds a level into the static
+// background, then each tick updates entities and composites the frame.
+
+import { bg, fb, clear, composeFrame, flush, fillRect } from '../video/screen';
+import { outtext } from '../video/text';
+import { levels } from '../assets/levels';
+import {
+  initFromLevel,
+  drawBackg,
+  drawField,
+  drawEmeralds,
+  countEm,
+} from '../field';
+import { initDigger, updateDigger, donal } from './digger';
+import { cur, levplan, levno, state } from './state';
+import { getScore } from './scores';
+
+const FRAME_MS = 80;
+
+let levelEndTimer = 0;
+
+/** Build the current level into the background buffer and place Donal. */
+export function buildLevel(): void {
+  const layout = levels[levplan() - 1];
+  initFromLevel(layout);
+  clear(bg, 0);
+  drawBackg(levplan());
+  drawField();
+  drawEmeralds();
+  initDigger();
+  levelEndTimer = 0;
+}
+
+function drawHUD(): void {
+  fillRect(fb, 0, 0, 320, 12, 0);
+  const score = getScore().toString().padStart(6, '0');
+  outtext(score, 0, 1, 3);
+  outtext('LEVEL ' + levno(), 200, 1, 1);
+}
+
+/** One game tick. */
+function tick(): void {
+  composeFrame();
+  if (donal.alive) updateDigger();
+
+  // Level complete when all emeralds are collected (monster condition added later).
+  if (countEm() === 0 && levelEndTimer === 0) levelEndTimer = 1;
+  if (levelEndTimer > 0) {
+    levelEndTimer++;
+    if (levelEndTimer > 25) {
+      cur().level++;
+      buildLevel();
+    }
+  }
+
+  drawHUD();
+  flush();
+}
+
+let acc = 0;
+let last = 0;
+
+function raf(now: number): void {
+  if (last === 0) last = now;
+  acc += now - last;
+  last = now;
+  // Clamp to avoid spiral-of-death after a long pause.
+  if (acc > FRAME_MS * 4) acc = FRAME_MS * 4;
+  while (acc >= FRAME_MS) {
+    tick();
+    acc -= FRAME_MS;
+  }
+  requestAnimationFrame(raf);
+}
+
+export function startGame(): void {
+  state.players[0].level = 1;
+  state.players[0].score = 0;
+  buildLevel();
+  requestAnimationFrame(raf);
+}

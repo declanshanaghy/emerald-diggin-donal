@@ -1,18 +1,22 @@
-// CGA video layer: a 320x200 indexed framebuffer rendered to a canvas with
-// integer scaling. Uses CGA palette 0 (green / red / brown-yellow), matching
-// the original's gpal(0). Intensity toggles the palette brightness (the
-// original flashes it during bonus mode via ginten()).
+// CGA video layer: indexed 320x200 framebuffers rendered to a canvas with
+// integer scaling, through CGA palette 0 (matching the original's gpal(0)).
+//
+// Two buffers, mirroring the original's model:
+//   bg  — the persistent static scene: earth, carved tunnels, emeralds, resting
+//         bags. Tunnels are carved into it incrementally (blob shapes) as Donal
+//         and the Hobbins dig.
+//   fb  — the display buffer. Each frame: fb := bg, then moving sprites (Donal,
+//         monsters, fireballs, falling bags, bonus) and the HUD are drawn on
+//         top, then flushed to the canvas.
 
 import { SCREEN_W, SCREEN_H } from '../def';
 import { Sprite, TRANSPARENT } from '../assets/decode';
 
-// CGA palette 0. Index 0 is the background (black). Low and high intensity.
 const PALETTE_LOW = [0x000000, 0x00aa00, 0xaa0000, 0xaa5500];
 const PALETTE_HIGH = [0x000000, 0x55ff55, 0xff5555, 0xffff55];
 
-let intensity = 0; // 0 = low (normal play), 1 = high (bonus flash / brighten)
+let intensity = 0;
 
-// Pre-expanded RGBA palettes (one Uint32 per colour, little-endian ABGR).
 function toRGBA(rgb: number[]): Uint32Array {
   const out = new Uint32Array(rgb.length);
   for (let i = 0; i < rgb.length; i++) {
@@ -25,8 +29,9 @@ function toRGBA(rgb: number[]): Uint32Array {
 }
 const RGBA = [toRGBA(PALETTE_LOW), toRGBA(PALETTE_HIGH)];
 
-// Indexed framebuffer: one byte (colour index 0-3) per pixel.
-export const fb = new Uint8Array(SCREEN_W * SCREEN_H);
+export type Buffer = Uint8Array;
+export const fb: Buffer = new Uint8Array(SCREEN_W * SCREEN_H);
+export const bg: Buffer = new Uint8Array(SCREEN_W * SCREEN_H);
 
 let canvas: HTMLCanvasElement;
 let ctx: CanvasRenderingContext2D;
@@ -56,32 +61,37 @@ export function getIntensity(): number {
   return intensity;
 }
 
-export function clear(c = 0): void {
-  fb.fill(c & 3);
+export function clear(buf: Buffer, c = 0): void {
+  buf.fill(c & 3);
 }
 
-export function setPix(x: number, y: number, c: number): void {
+/** Copy the static background into the display buffer (start of a frame). */
+export function composeFrame(): void {
+  fb.set(bg);
+}
+
+export function setPix(buf: Buffer, x: number, y: number, c: number): void {
   if (x < 0 || x >= SCREEN_W || y < 0 || y >= SCREEN_H) return;
-  fb[y * SCREEN_W + x] = c & 3;
+  buf[y * SCREEN_W + x] = c & 3;
 }
 
-export function fillRect(x: number, y: number, w: number, h: number, c: number): void {
+export function fillRect(buf: Buffer, x: number, y: number, w: number, h: number, c: number): void {
   for (let yy = y; yy < y + h; yy++) {
     if (yy < 0 || yy >= SCREEN_H) continue;
     const row = yy * SCREEN_W;
     for (let xx = x; xx < x + w; xx++) {
       if (xx < 0 || xx >= SCREEN_W) continue;
-      fb[row + xx] = c & 3;
+      buf[row + xx] = c & 3;
     }
   }
 }
 
 /**
- * Blit a sprite at (x,y). Transparent pixels (255) are skipped; every other
- * pixel overwrites with its CGA colour index. Works uniformly for characters,
- * emeralds, gold, and the black tunnel "blob" shapes (whose pixels are colour 0).
+ * Blit a sprite at (x,y) into buf. Transparent pixels (255) are skipped; all
+ * others overwrite. Works uniformly for characters, emeralds, gold, and the
+ * black tunnel "blob" shapes (whose pixels are colour 0).
  */
-export function blit(s: Sprite, x: number, y: number): void {
+export function blit(buf: Buffer, s: Sprite, x: number, y: number): void {
   const { w, h, pix } = s;
   for (let row = 0; row < h; row++) {
     const sy = y + row;
@@ -93,12 +103,25 @@ export function blit(s: Sprite, x: number, y: number): void {
       if (v === TRANSPARENT) continue;
       const sx = x + col;
       if (sx < 0 || sx >= SCREEN_W) continue;
-      fb[dstBase + sx] = v;
+      buf[dstBase + sx] = v;
     }
   }
 }
 
-/** Push the indexed framebuffer to the canvas through the active palette. */
+/** Read a packed 4-pixel "byte" of colour bits at (x,y), used by fireball
+ *  collision with earth (mirrors ggetpix on the CGA 2bpp framebuffer). */
+export function getpix(buf: Buffer, x: number, y: number): number {
+  // The original returns the CGA byte (4 pixels x 2 bits). We approximate by
+  // packing the 4 pixels starting at x&~3 into a byte, matching bit layout.
+  const bx = x & ~3;
+  let b = 0;
+  for (let i = 0; i < 4; i++) {
+    const v = bx + i >= 0 && bx + i < SCREEN_W && y >= 0 && y < SCREEN_H ? buf[y * SCREEN_W + bx + i] : 0;
+    b |= (v & 3) << (6 - i * 2);
+  }
+  return b;
+}
+
 export function flush(): void {
   const pal = RGBA[intensity];
   for (let i = 0; i < fb.length; i++) rgbaView[i] = pal[fb[i]];
