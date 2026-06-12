@@ -12,7 +12,9 @@ import {
   drawEmeralds,
   countEm,
 } from '../field';
-import { initDigger, updateDigger, donal } from './digger';
+import { initDigger, doDigger, donal, isGameOver } from './digger';
+import { initMonsters, doMonsters, monleft } from './monster';
+import { initBags, doBags } from './bags';
 import { cur, levplan, levno, state } from './state';
 import { getScore } from './scores';
 
@@ -29,6 +31,8 @@ export function buildLevel(): void {
   drawField();
   drawEmeralds();
   initDigger();
+  initBags();
+  initMonsters();
   levelEndTimer = 0;
 }
 
@@ -42,10 +46,18 @@ function drawHUD(): void {
 /** One game tick. */
 function tick(): void {
   composeFrame();
-  if (donal.alive) updateDigger();
+  doDigger();
+  doMonsters();
+  doBags();
 
-  // Level complete when all emeralds are collected (monster condition added later).
-  if (countEm() === 0 && levelEndTimer === 0) levelEndTimer = 1;
+  if (isGameOver()) {
+    // Full attract/score flow lands in a later chunk; for now restart the game.
+    startGame();
+    return;
+  }
+
+  // Level complete when all emeralds are collected OR all monsters cleared.
+  if ((countEm() === 0 || monleft() === 0) && donal.alive && levelEndTimer === 0) levelEndTimer = 1;
   if (levelEndTimer > 0) {
     levelEndTimer++;
     if (levelEndTimer > 25) {
