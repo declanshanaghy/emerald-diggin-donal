@@ -67,6 +67,25 @@ export function getdir(n: number): number {
   return players[n].keydir;
 }
 
+// "Any key" edge (for the title screen) and a typed-character queue (initials).
+let anyKey = false;
+const typed: string[] = [];
+
+export function consumeAnyKey(): boolean {
+  const a = anyKey;
+  anyKey = false;
+  return a;
+}
+export function consumeTyped(): string | null {
+  return typed.length ? typed.shift()! : null;
+}
+function pushTyped(e: KeyboardEvent): void {
+  anyKey = true;
+  if (/^[a-zA-Z0-9. ]$/.test(e.key)) typed.push(e.key.toUpperCase());
+  else if (e.key === 'Backspace') typed.push('\b');
+  else if (e.key === 'Enter') typed.push('\n');
+}
+
 /** Read-and-consume the fire-pressed edge for player n. */
 export function getfirepflag(n: number): boolean {
   const f = players[n].firepflag;
@@ -109,8 +128,12 @@ function setHeld(n: number, key: 'u' | 'd' | 'l' | 'r', down: boolean): void {
 
 export function initInput(): void {
   window.addEventListener('keydown', (e) => {
+    if (!e.repeat) pushTyped(e);
     const m = KEYMAP[e.code];
-    if (!m) return;
+    if (!m) {
+      fireInteraction();
+      return;
+    }
     e.preventDefault();
     fireInteraction();
     if (m.key === 'fire') {
@@ -143,6 +166,7 @@ function initTouch(): void {
     'touchstart',
     (e) => {
       fireInteraction();
+      anyKey = true;
       const t = e.changedTouches[0];
       sx = t.clientX;
       sy = t.clientY;

@@ -114,6 +114,7 @@ function soundTick(): void {
   fireUpdate();
   eatmUpdate();
   fallUpdate();
+  oneUpUpdate();
   bonusUpdate();
   if (t2val !== SILENCE) setTone(t2val);
   else if (musicTone > 0) setTone(musicTone);
@@ -283,6 +284,16 @@ function eatmUpdate(): void {
       eatmVal -= eatmVal / 16;
     } else { eatmDur = 20; eatmN--; eatmVal = 2000; }
   } else eatmFlag = false;
+}
+
+// extra life (1-up jingle)
+let oneUpFlag = false, oneUpDur = 0;
+export function sound1up(): void { oneUpDur = 96; oneUpFlag = true; }
+function oneUpUpdate(): void {
+  if (!oneUpFlag) return;
+  if (Math.floor(oneUpDur / 3) % 2 !== 0) t2val = (oneUpDur << 2) + 600;
+  oneUpDur--;
+  if (oneUpDur < 1) oneUpFlag = false;
 }
 
 // death (descending then ascending sweep)
